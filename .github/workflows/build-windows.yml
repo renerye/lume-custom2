@@ -31,9 +31,6 @@ jobs:
           $dest = "unpacked"
           Expand-Archive -Path $zip.FullName -DestinationPath $dest -Force
           Move-Item -LiteralPath "$dest\native-rebuild" -Destination . -Force
-          Get-ChildItem -LiteralPath $dest -Force | Where-Object { $_.Name -ne "native-rebuild" } | ForEach-Object {
-            Move-Item -LiteralPath $_.FullName -Destination . -Force
-          }
           Remove-Item -Recurse -Force $dest -ErrorAction SilentlyContinue
           if (-not (Test-Path "native-rebuild/CMakeLists.txt")) { throw "native-rebuild missing after unpack." }
           Write-Host "Unpack OK."
