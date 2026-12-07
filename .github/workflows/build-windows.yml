@@ -83,7 +83,7 @@ jobs:
       - name: Collect release files
         shell: pwsh
         run: |
-          $src = "native-rebuild/build-artifacts/native-rebuild/release"
+          $src = "build-artifacts/native-rebuild/release"
           if (-not (Test-Path $src)) { throw "release dir not found: $src" }
           $out = "lume-hardened"
           New-Item -ItemType Directory -Force $out | Out-Null
