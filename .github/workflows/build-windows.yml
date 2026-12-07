@@ -1,0 +1,93 @@
+name: Build Lume (privacy-hardened)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Assemble and unpack source
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path . -Filter "*.zip" -File | Where-Object { $_.Name -notlike "Lume-hardened*" } | Select-Object -First 1
+          if (-not $zip) {
+            $parts = Get-ChildItem -Path "src_parts" -Filter "part_*" -File -ErrorAction SilentlyContinue | Sort-Object Name
+            if (-not $parts -or $parts.Count -eq 0) { throw "No source zip or src_parts found." }
+            Write-Host "Assembling $($parts.Count) parts into source.zip ..."
+            $bytes = [System.IO.File]::ReadAllBytes($parts[0].FullName)
+            foreach ($p in $parts[1..($parts.Count-1)]) {
+              $bytes += [System.IO.File]::ReadAllBytes($p.FullName)
+            }
+            [System.IO.File]::WriteAllBytes("$PWD\source.zip", $bytes)
+            $zip = Get-Item "$PWD\source.zip"
+          }
+          Write-Host "Unpacking $($zip.Name) ..."
+          $dest = "unpacked"
+          Expand-Archive -Path $zip.FullName -DestinationPath $dest -Force
+          Move-Item -LiteralPath "$dest\native-rebuild" -Destination . -Force
+          Get-ChildItem -LiteralPath $dest -Force | Where-Object { $_.Name -ne "native-rebuild" } | ForEach-Object {
+            Move-Item -LiteralPath $_.FullName -Destination . -Force
+          }
+          Remove-Item -Recurse -Force $dest -ErrorAction SilentlyContinue
+          if (-not (Test-Path "native-rebuild/CMakeLists.txt")) { throw "native-rebuild missing after unpack." }
+          Write-Host "Unpack OK."
+          Get-ChildItem -Force | Select-Object Name
+
+      - name: Setup MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Ensure Windows SDK 10.0.26100.0
+        shell: pwsh
+        run: |
+          $sdk = "10.0.26100.0"
+          $installed = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Lib" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+          if ($installed -notcontains $sdk) {
+            Write-Host "Installing Windows SDK $sdk ..."
+            Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/winsdk_10.0.26100.1.exe" -OutFile "$env:TEMP\winsdk.exe"
+            Start-Process -FilePath "$env:TEMP\winsdk.exe" -ArgumentList `
+              "--quiet","--norestart","--acceptlicense","--features","OptionId.UWPCpp" `
+              -Wait -NoNewWindow
+          } else {
+            Write-Host "Windows SDK $sdk already installed."
+          }
+
+      - name: Configure
+        working-directory: native-rebuild
+        shell: cmd
+        run: |
+          chcp 65001
+          cmake --preset windows-release
+
+      - name: Build
+        working-directory: native-rebuild
+        shell: cmd
+        run: cmake --build --preset windows-release --config Release
+
+      - name: Collect release files
+        shell: pwsh
+        run: |
+          $src = "native-rebuild/build-artifacts/native-rebuild/release"
+          if (-not (Test-Path $src)) { throw "release dir not found: $src" }
+          $out = "lume-hardened"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item -Path "$src\*" -Destination $out -Recurse -Force
+          Compress-Archive -Path "$out\*" -DestinationPath "Lume-hardened-win64.zip" -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lume-hardened-win64
+          path: Lume-hardened-win64.zip
+          if-no-files-found: error
+          retention-days: 30
