@@ -17,7 +17,7 @@ jobs:
         run: |
           $zip = Get-ChildItem -Path . -Filter "*.zip" -File | Where-Object { $_.Name -notlike "Lume-hardened*" } | Select-Object -First 1
           if (-not $zip) {
-            $parts = Get-ChildItem -Path "src_parts" -Filter "part_*" -File -ErrorAction SilentlyContinue | Sort-Object Name
+            $parts = Get-ChildItem -Path "." -Filter "part_*" -File -ErrorAction SilentlyContinue | Sort-Object Name
             if (-not $parts -or $parts.Count -eq 0) { throw "No source zip or src_parts found." }
             Write-Host "Assembling $($parts.Count) parts into source.zip ..."
             $bytes = [System.IO.File]::ReadAllBytes($parts[0].FullName)
